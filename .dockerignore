@@ -1,0 +1,11 @@
+data/
+**/__pycache__/
+*.pyc
+.git/
+.idea/
+.vscode/
+.env
+*.dump
+*.tar.gz
+venv/
+.venv/

@@ -1,0 +1,94 @@
+# docker compose up -d database                 start PostgreSQL
+# docker compose run --rm importer              fill it from the archive (one time, a few minutes)
+# docker compose up -d                          start the server (and PostgreSQL)
+#
+# Before the first start, copy .env.example to .env and set POSTGRES_PASSWORD (and
+# MMPU_PUBLIC_IP if you use the DNS helper). docker compose reads .env from this folder;
+# it is in .gitignore so the password never reaches GitHub.
+
+# Settings shared by both containers that run our code: no privilege escalation, no Linux
+# capabilities except binding ports below 1024, a read-only filesystem apart from /data and
+# /tmp, and Docker's own logs capped at 3 x 10 MB.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  cap_add:
+    - NET_BIND_SERVICE
+  read_only: true
+  tmpfs:
+    - /tmp
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  database:
+    image: postgres:18
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      POSTGRES_USER: mmpu
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: mmpu
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mmpu -d mmpu"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # PostgreSQL is only reachable by the other containers. Uncomment to reach it from the host.
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+
+  server:
+    <<: *hardening
+    build: .
+    image: mmpu-server
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      # Required: the game's web traffic. Never comment this line out.
+      - "80:80/tcp"
+      # Optional: the DNS helper for real PSPs. Keep it together with MMPU_DNS: "1" and
+      # MMPU_PUBLIC_IP (this host's public address); comment out all three to turn it off.
+      - "53:53/udp"
+    environment:
+      MMPU_DATABASE_URL: postgresql://mmpu:${POSTGRES_PASSWORD}@database:5432/mmpu
+      MMPU_DNS: "1"
+      MMPU_PUBLIC_IP: ${MMPU_PUBLIC_IP:-}
+      # Other names are refused unless this is "1". Keep it off on a public server.
+      MMPU_DNS_FORWARD: "0"
+      MMPU_LOG_REQUESTS: "1"
+    volumes:
+      - ./data:/data
+
+  importer:
+    <<: *hardening
+    image: mmpu-server
+    build: .
+    profiles: ["tools"]
+    command: ["import"]
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      MMPU_DATABASE_URL: postgresql://mmpu:${POSTGRES_PASSWORD}@database:5432/mmpu
+    volumes:
+      - ./data:/data
+      - "../Mega Man Powered Up Raw Data:/archive:ro"
+
+volumes:
+  database:

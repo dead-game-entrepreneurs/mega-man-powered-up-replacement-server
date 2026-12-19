@@ -1,0 +1,11 @@
+data/
+__pycache__/
+*.pyc
+.env
+mmpu.dump
+static.tar.gz
+.idea/
+.vscode/
+*.dump
+venv/
+.venv/
