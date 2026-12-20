@@ -285,7 +285,6 @@ the map_key, and the rating fields. Still open:
   change on the emulator side.
 * **GET or POST** for the first request (the server accepts both), and the exact field names on a
   real console (`kode`/`koke`; all four names are accepted).
-* **Japanese and European builds** were not analysed; only the US EBOOT (ULUS10091) was.
 
 ## Upgrading an existing installation
 
