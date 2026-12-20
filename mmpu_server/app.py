@@ -218,6 +218,20 @@ class MegaManService:
     # ------------------------------------------------------------------
     # Users and sessions
     # ------------------------------------------------------------------
+    @staticmethod
+    def wants_english_pages(form: FormFields, region_code: str, switch_field: str) -> bool:
+        """Whether a Japanese console should get the English version of a login or agreement
+        page. The page's own language switch (`switch_field`, 1 = English) wins when it was
+        sent; otherwise the PSP's system language decides: lang_type 0 is Japanese and every
+        other value (English, French, German, ...) gets English. Non-Japanese regions only
+        have English pages."""
+        if not REGIONS[region_code].japanese:
+            return False
+        switch_value = form.text(switch_field)
+        if switch_value in ("0", "1"):
+            return switch_value == "1"
+        return form.number("lang_type", form.number("langt", form.number("lng", 0))) != 0
+
     async def find_or_create_user(self, koike: str, region_code: str, lang_type: int) -> dict:
         """Look up a console by its console ID, registering it with fresh u1/u2 numbers if new.
 
@@ -275,7 +289,7 @@ class MegaManService:
         form = await self.read_form(request)
         koike = form.console_id()
         region_code = REGION_CODE_BY_ROM_TYPE.get(form.number("rom_type", 1), "US")
-        wants_english = form.text("areav") == "1" and REGIONS[region_code].japanese
+        wants_english = self.wants_english_pages(form, region_code, "areav")
         user = await self.find_or_create_user(koike, region_code, form.number("lang_type")) if koike else None
         if user is not None:
             await self.store_ratings(form, user)
@@ -290,7 +304,7 @@ class MegaManService:
         koike = form.console_id()
         user = await self.user_by_console_id(koike)
         region_code = user["region"] if user else region_for_area(form.text("ara", "1")).code
-        wants_english = form.text("arv") == "1" and REGIONS[region_code].japanese
+        wants_english = self.wants_english_pages(form, region_code, "arv")
         captured = (await self.database.page(region_code, "KIYAKU_VIEW.en" if wants_english else "KIYAKU_VIEW")
                     or await self.database.page(region_code, "KIYAKU_VIEW"))
         return self.html_response(pages.fill_capture(captured, None, koike=koike))
@@ -298,7 +312,7 @@ class MegaManService:
     async def first_agreement_page(self, request: web.Request) -> web.Response:
         """SCR_KIYAKU2.php posted to itself: the language switch on the Japanese agreement."""
         form = await self.read_form(request)
-        page_name = "SCR_KIYAKU2.en" if form.text("arv") == "1" else "SCR_KIYAKU2"
+        page_name = "SCR_KIYAKU2.en" if self.wants_english_pages(form, "JP", "arv") else "SCR_KIYAKU2"
         return await self.captured_page_response("JP", page_name, None)
 
     async def debug_login_page(self, request: web.Request) -> web.Response:

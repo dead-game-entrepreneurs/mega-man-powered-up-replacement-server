@@ -113,6 +113,22 @@ async def run(data_dir: Path) -> None:
     check(response.status == 200 and "S_slect_Y.gif" in html, "first GET shows the accept screen")
     check("charset=UTF-8" in response.headers.get("Content-Type", ""), "charset is in the Content-Type header")
 
+    # Region and language come from the first GET: rom_type picks the home region (0 JP, 1 US,
+    # 2 EU) and lang_type, the PSP system language, picks Japanese or English for JP consoles.
+    def has_japanese(text: str) -> bool:
+        """True when `text` has Japanese body text (every captured page carries one short
+        Japanese HTML comment, so a handful of kana or kanji is not enough)."""
+        return sum("\u3040" <= character <= "\u9fff" for character in text) > 10
+
+    first_pages = {}
+    for rom_type, lang_type in ((0, 0), (0, 1), (0, 4), (2, 4)):
+        response = await client.get(BASE_PATH + f"ROCKMAN-TOP.php?rom_type={rom_type}&lang_type={lang_type}&eval=0&koide=0")
+        first_pages[rom_type, lang_type] = await response.text()
+    check(has_japanese(first_pages[0, 0]), "JP console with a Japanese PSP gets the Japanese page")
+    check(not has_japanese(first_pages[0, 1]), "JP console with an English PSP gets the English page")
+    check(not has_japanese(first_pages[0, 4]), "JP console with a German PSP gets the English page")
+    check(not has_japanese(first_pages[2, 4]) and "img_eu" in first_pages[2, 4], "EU console gets the EU page")
+
     # 2. "I accept": the browser sends the console ID as `kode`. ONLINE-MAIN hands out u1/u2.
     response = await client.post(BASE_PATH + "src/ONLINE-MAIN.php", data={"kode": console_id, "area": "10", "lang_type": "1"})
     html = await response.text()
